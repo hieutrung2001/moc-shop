@@ -1,0 +1,2 @@
+package vn.demo.notification;import org.springframework.amqp.rabbit.annotation.RabbitListener;import org.springframework.stereotype.Component;import java.util.Map;import org.slf4j.Logger;import org.slf4j.LoggerFactory;
+@Component public class OrderNotificationListener{private static final Logger log=LoggerFactory.getLogger(OrderNotificationListener.class);@RabbitListener(queues="notification.order-created") public void onOrderCreated(Map<String,Object> event){log.info("[DEMO NOTIFICATION] order-created event received: {}",event);}}

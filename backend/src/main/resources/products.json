@@ -1,0 +1,6 @@
+[
+  {"id":1,"name":"Tai nghe không dây","description":"Âm thanh rõ, pin lâu, phù hợp nghe nhạc hằng ngày.","price":590000},
+  {"id":2,"name":"Bình giữ nhiệt","description":"Bình thép không gỉ, dung tích 500ml.","price":220000},
+  {"id":3,"name":"Balo tối giản","description":"Balo nhẹ, nhiều ngăn, phù hợp đi học và đi làm.","price":450000},
+  {"id":4,"name":"Đèn bàn LED","description":"Đèn bàn ánh sáng dịu, điều chỉnh góc chiếu.","price":310000}
+]

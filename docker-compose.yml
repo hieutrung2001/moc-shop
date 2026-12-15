@@ -1,0 +1,179 @@
+services:
+  frontend:
+    build: ./frontend
+    image: simple-shop-frontend:2.0
+    ports: ["18085:80"]
+    depends_on: [backend]
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: simple-shop-backend:2.0
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shopdb
+      SPRING_DATASOURCE_USERNAME: shopuser
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      PAYMENT_SERVICE_URL: http://payment:8082
+      INVENTORY_SERVICE_URL: http://inventory:8083
+      SHIPPING_SERVICE_URL: http://shipping:8085
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: shop
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-shop-local}
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      payment: { condition: service_started }
+      inventory: { condition: service_started }
+      shipping: { condition: service_started }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  auth:
+    build: ./auth
+    image: simple-shop-auth:2.2
+    environment:
+      SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shopdb
+      SPRING_DATASOURCE_USERNAME: shopuser
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-change-this-demo-secret-to-a-long-random-value}
+    ports: ["8084:8084"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  shipping:
+    build: ./shipping
+    image: simple-shop-shipping:2.2
+    environment:
+      SERVER_PORT: 8085
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shopdb
+      SPRING_DATASOURCE_USERNAME: shopuser
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+    ports: ["8085:8085"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  notification:
+    build: ./notification
+    image: simple-shop-notification:2.2
+    environment:
+      SERVER_PORT: 8086
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: shop
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-shop-local}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: shop
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-shop-local}
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
+    restart: unless-stopped
+
+  payment:
+    build: ./payment
+    image: simple-shop-payment:2.0
+    environment:
+      SERVER_PORT: 8082
+    expose: ["8082"]
+    restart: unless-stopped
+
+  inventory:
+    build: ./inventory
+    image: simple-shop-inventory:2.1
+    environment:
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shopdb
+      SPRING_DATASOURCE_USERNAME: shopuser
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+    ports: ["8083:8083"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis-data:/data"]
+    expose: ["6379"]
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-shopminio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-minio}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["minio-data:/data"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+    ports: ["9090:9090"]
+    volumes: ["./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus-data:/prometheus"]
+    depends_on: [backend]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-change-me-grafana}
+    ports: ["3000:3000"]
+    volumes: ["grafana-data:/var/lib/grafana", "./ops/grafana/provisioning:/etc/grafana/provisioning:ro"]
+    depends_on: [prometheus, loki]
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.4.2
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    ports: ["3100:3100"]
+    volumes: ["./ops/loki/loki-config.yml:/etc/loki/loki-config.yml:ro", "loki-data:/loki"]
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:3.4.2
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes: ["./ops/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro", "/var/lib/docker/containers:/var/lib/docker/containers:ro", "/var/run/docker.sock:/var/run/docker.sock:ro"]
+    depends_on: [loki]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: shopdb
+      POSTGRES_USER: shopuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopuser -d shopdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports: ["5432:5432"]
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:
+  minio-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
